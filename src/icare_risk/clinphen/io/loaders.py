@@ -530,7 +530,7 @@ def load_from_pandas(
             # Normalize timestamp datetime parsing automatically
             ts_col = dom_schema.timestamp
             if ts_col and ts_col in df.columns:
-                df[ts_col] = pd.to_datetime(df[ts_col], errors="coerce")
+                df[ts_col] = pd.to_datetime(df[ts_col], errors="coerce", format='mixed')
             for fallback_col in ["PROBLEM_DT_TM", "DIAGNOSIS_DATE", "ORDER_DT_TM", "timestamp"]:
                 if fallback_col in df.columns:
                     df[fallback_col] = pd.to_datetime(df[fallback_col], errors="coerce")

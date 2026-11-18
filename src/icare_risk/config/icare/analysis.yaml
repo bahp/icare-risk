@@ -19,7 +19,7 @@
 input:
   # One row per admission. This file should already be produced by the upstream
   # clinical-data pipeline. CSV and Parquet are supported.
-  path: "/app/data/synthetic/10000p/processed/03_derived_analysis_dataset.parquet"
+  path: "/app/data/synthetic/1000p/processed/04_filtered_admission_cohort.parquet"
 
   # Passed to pandas when reading CSV input. Leave empty for Parquet or when the
   # CSV uses standard defaults. Example: {sep: ",", low_memory: false}
@@ -34,7 +34,7 @@ input:
 #
 # Outputs are written here. Directories are created by the relevant notebooks.
 outputs:
-  processed_dataset: /app/data/synthetic/10000p/processed/admissions_with_split.parquet
+  processed_dataset: /app/data/synthetic/1000p/processed/admissions_with_split.parquet
   audit_directory: outputs/results/audit
   score_summary: outputs/results/scores/score_summary.csv
   model_directory: outputs/models/fitted
@@ -74,8 +74,10 @@ columns:
 # learning and evaluation. Unknown or missing labels are excluded, not treated as
 # ESBL-negative. Add exact observed labels to the lists below.
 target_mapping:
-  positive_values: ["esbl", "positive", 1, "1"]
-  negative_values: ["non-esbl", "non esbl", "negative", 0, "0"]
+  positive_values: [1, 1., "1"]
+  negative_values: [0, 0., "0"]
+  #positive_values: ["esbl", "positive", 1, "1"]
+  #negative_values: ["non-esbl", "non esbl", "negative", 0, "0"]
 
 # -----------------------------------------------------------------------------
 # DATA VALIDATION
@@ -476,3 +478,5 @@ subgroups:
       - column: charlson_hx_renal_mod_sev
         operator: "=="
         value: 1
+
+
