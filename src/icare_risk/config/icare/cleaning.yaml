@@ -1,0 +1,148 @@
+# ==============================================================================
+# Clinical Data Cleaning Configuration (icare_risk)
+# ==============================================================================
+# Purpose:
+#   Centralizes domain-agnostic unit spelling normalization (`unit_aliases`) and
+#   domain-specific cleaning rules (`vitals`, `pathology`, etc.) so thresholds and
+#   string mappings can be maintained without modifying Python code.
+#
+# Notes:
+#   - Quote numeric observation codes (e.g., "10933766") so YAML parses them as
+#     strings rather than integers.
+#   - `range` bounds (`[min, max]`) are evaluated *after* unit conversion.
+#   - Out-of-range or unconvertible rows are flagged in `harmonize_and_flag_values`
+#     rather than silently dropped.
+# ==============================================================================
+
+# Maps raw/variant unit strings (normalized case-insensitively in Python) to
+# canonical unit names understood by `UNIT_CONVERTERS` and `specs.<code >.unit`.
+unit_aliases:
+  # Temperature variants -> canonical "c" (Celsius) or "f" (Fahrenheit)
+  "degrees celsius": "c"
+  "celsius": "c"
+  "°c": "c"
+  "degrees fahrenheit": "f"
+  "fahrenheit": "f"
+  "°f": "f"
+
+  # Vital sign rate/percentage/pressure variants
+  "percent": "%"
+  "pct": "%"
+  "litres/minute": "l/min"
+  "l/min": "l/min"
+  "breaths/minute": "breaths/min"
+  "beats/minute": "bpm"
+  "millimetres of mercury": "mmhg"
+
+  # Pathology / laboratory unit variants
+  "g/dl": "g/dl"
+  "g/l": "g/l"
+  "mg/l": "mg/l"
+  "ug/l": "ug/l"
+  "ng/l": "ng/l"
+  "umol/l": "umol/l"
+  "µmol/l": "umol/l"
+  "μmol/l": "umol/l"
+  "mg/dl": "mg/dl"
+  "mmol/l": "mmol/l"
+  "mmol/mol": "mmol/mol"
+  "ratio": "ratio"
+
+vitals:
+  # Optional domain-wide replacements on specific columns before harmonization.
+  # Use `null` to turn sentinel/error strings into NaN.
+  column_replacements:
+    OBSERVATION_UNIT:
+      "deg c": "c"
+      "degC": "c"
+    OBSERVATION_RESULT_CLEAN:
+      "ERROR": null
+      "N/A": null
+
+  # Per-code rules:
+  #   unit : target unit to convert into (`null` if no unit conversion applies)
+  #   range: [low, high] plausible physiological bounds in harmonized units
+  specs:
+    "9096706":     # Respiratory rate
+      unit: null
+      range: [2.0, 70.0]
+    "9111827":     # SpO2
+      unit: "%"
+      range: [40.0, 100.0]
+    "10933766":    # Temperature
+      unit: "c"
+      range: [25.0, 44.0]
+    "13389125":    # Systolic BP (cuff)
+      unit: null
+      range: [40.0, 280.0]
+    "9096676":     # Systolic BP
+      unit: null
+      range: [40.0, 280.0]
+    "13472364":    # Heart rate
+      unit: null
+      range: [15.0, 260.0]
+    "9097010":     # Glasgow Coma Score (GCS) total
+      unit: null
+      range: [3.0, 15.0]
+    "12684859":    # Oxygen flow rate
+      unit: null
+      range: [0.0, 80.0]
+    "13388088":    # FiO2 delivered
+      unit: "%"
+      range: [21.0, 100.0]
+
+pathology:
+  # Optional domain-wide replacements applied across full columns.
+  column_replacements:
+    TEST_RESULT_UNIT:
+      "10^9/L": "10*9/l"
+      "x10^9/L": "10*9/l"
+    RESULT_CLEANED:
+      "ERROR": null
+      "INVALID": null
+      "N/A": null
+
+  # Per-code pathology rules (`unit`, `range`, and optional `replace` for
+  # code-specific value overrides before numeric casting).
+  specs:
+    wbc:
+      unit: "10*9/l"
+      range: [0.05, 400.0]
+    neut:
+      unit: "10*9/l"
+      range: [0.0, 300.0]
+    plt:
+      unit: "10*9/l"
+      range: [1.0, 2500.0]
+    cre:
+      unit: "umol/l"
+      range: [10.0, 2500.0]
+      replace:
+        "<10": null
+    urea:
+      unit: "mmol/l"
+      range: [0.5, 100.0]
+    bil:
+      unit: "umol/l"
+      range: [1.0, 1200.0]
+    alb:
+      unit: "g/l"
+      range: [5.0, 70.0]
+    crp:
+      unit: "mg/l"
+      range: [0.0, 800.0]
+    pct:
+      unit: "ug/l"
+      range: [0.0, 500.0]
+    lac:
+      unit: "mmol/l"
+      range: [0.1, 35.0]
+    wlac:
+      unit: "mmol/l"
+      range: [0.1, 35.0]
+    inr:
+      unit: "ratio"
+      range: [0.5, 20.0]
+    hba1hb:
+      unit: "mmol/mol"
+      range: [15.0, 220.0]

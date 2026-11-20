@@ -96,12 +96,13 @@ class DuckDBSource:
             else:
                 phys_col = mapping.get(key, key)
 
+            col_expr = f'CAST("{phys_col}" AS VARCHAR)'
             if not case_sensitive:
-                where_clauses.append(f'CAST(UPPER("{phys_col}") AS VARCHAR) IN (SELECT * FROM UNNEST(?))')
-                params.append([str(v).upper() for v in val_list])
+                where_clauses.append(f"UPPER({col_expr}) IN (SELECT * FROM UNNEST(?))")
+                params.append([str(v).strip().upper() for v in val_list])
             else:
-                where_clauses.append(f'CAST("{phys_col}" AS VARCHAR) IN (SELECT * FROM UNNEST(?))')
-                params.append([str(v) for v in val_list])
+                where_clauses.append(f"{col_expr} IN (SELECT * FROM UNNEST(?))")
+                params.append([str(v).strip() for v in val_list])
 
         if where_clauses:
             sql += " WHERE " + " AND ".join(where_clauses)
@@ -284,6 +285,7 @@ def load_pipeline_datasets(
     skip_mapping: bool = True,
     case_sensitive: bool = False,
     custom_codes: Optional[Dict[str, list]] = None,
+    filters: Optional[Dict[str, Dict[str, Iterable[Any]]]] = None,
     verbose: int = 1
 ) -> Dict[str, pd.DataFrame]:
     """
@@ -358,12 +360,14 @@ def load_pipeline_datasets(
             # Fallback priority: Custom override -> Registry extracted codes -> None
             codes = custom_codes.get(domain_name) or required_codes.get(domain_name)
             cols = required_cols.get(domain_name)
+            domain_filters = filters.get(domain_name) if filters else None
             
             df = source.load_domain(
                 schema.domains[domain_name],
                 skip_mapping=skip_mapping,
                 codes=codes,
                 columns=list(cols) if cols else None,
+                filters=domain_filters,
                 case_sensitive=case_sensitive
             )
             
@@ -385,6 +389,7 @@ def load_from_duckdb(
     phenotype_path: str = None,
     domains_to_load: List[str] = None,
     custom_codes: Optional[Dict[str, list]] = None,
+    filters: Optional[Dict[str, Dict[str, Iterable[Any]]]] = None,
     skip_mapping: bool = True,
     case_sensitive: bool = False,
     verbose: int = 1
@@ -442,6 +447,7 @@ def load_from_duckdb(
         domains_to_load=domains_to_load,
         skip_mapping=skip_mapping,
         custom_codes=custom_codes,
+        filters=filters,
         case_sensitive=case_sensitive,
         verbose=verbose
     )

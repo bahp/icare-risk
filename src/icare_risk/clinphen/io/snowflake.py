@@ -102,7 +102,7 @@ def fetch_filtered_records_stream(
         cursor.close()
         raw_conn.close()
 
-def fetch_records_stream(engine,
+def fetch_records_stream_old(engine,
                          table_name: str,
                          id_list: list,
                          column_name: str = 'subject',
@@ -144,6 +144,7 @@ def fetch_records_stream(engine,
 
     metadata = MetaData()
     table = Table(table_name, metadata, autoload_with=engine)
+    
 
     if column_name not in table.columns:
         raise ValueError(f"Column '{column_name}' does not exist in '{table_name}'.")
@@ -157,6 +158,114 @@ def fetch_records_stream(engine,
         cursor = raw_conn.cursor()
         cursor.execute(compiled_sql)
 
+        for batch_num, batch_df in enumerate(cursor.fetch_pandas_batches(), start=1):
+            if verbose:
+                print(f"Downloaded batch {batch_num} ({len(batch_df):,} rows.)")
+            yield batch_df
+
+    finally:
+        cursor.close()
+        raw_conn.close()
+
+
+def fetch_records_stream(engine,
+                         table_name: str,
+                         id_list: list,
+                         column_name: str = 'subject',
+                         filters: dict = None,
+                         columns: list = None,
+                         verbose: bool = True) -> Iterator[pd.DataFrame]:
+    """Executes query and yields Arrow-downloaded batches as panda dataframes.
+
+    It is designed for memory-safe streaming of large datasets by utilizing
+    micro-partition pruning (via a single IN clause) and yielding data
+    in manageable chunks rather than loading it all into RAM.
+
+    Parameters
+    ----------
+    engine : sqlalchemy.engine.Engine
+        The SQLAlchemy engine connected to the Snowflake database.
+    table_name : str
+        The name of the database table to query.
+    id_list : list
+        A list of identifiers used to filter the table (applied via an IN clause).
+    column_name : str, optional
+        The column name to apply the ID filter against. Default is 'subject'.
+    filters : dict, optional
+        Mapping of ``{column_name: [allowed_values]}`` applied as SQL ``IN``
+        filters. Missing columns are skipped with a warning when `verbose=True`.
+        Default is ``None``.
+    columns : list of str, optional
+        Subset of column names to select from the table. When ``None``, all
+        columns are selected. Missing columns are skipped with a warning when
+        `verbose=True`. Default is ``None``.
+    verbose : bool, optional
+        If True, prints progress and batch size information to standard output.
+        Default is True.
+
+    Yields
+    ------
+    pandas.DataFrame
+        A batch of queried records as a pandas DataFrame.
+
+    Raises
+    ------
+    ValueError
+        If no valid IDs are provided in `id_list`, or if the specified `column_name`
+        does not exist within the target table's schema.
+    """
+    ids = list(set(x for x in id_list if pd.notna(x)))
+    if not ids:
+        raise ValueError("Warning: No valid IDs provided for {table_name}.")
+
+    metadata = MetaData()
+    table = Table(table_name, metadata, autoload_with=engine)
+    col_map = {c.name.lower(): c for c in table.columns}
+    available_cols = [c.name for c in table.columns]
+    
+    id_key = column_name.lower()
+    if id_key not in col_map:
+        if verbose:
+            print(f" -> [WARN] ID column '{column_name}' not found in '{table_name}'. Available columns: {available_cols}")
+        raise ValueError(f"Column '{column_name}' does not exist in '{table_name}'.")
+
+    if columns:
+        selected = []
+        missing_cols = []
+        for col in columns:
+            if col.lower() in col_map:
+                selected.append(col_map[col.lower()])
+            else:
+                missing_cols.append(col)
+
+        if missing_cols and verbose:
+            print(f" -> [WARN] Ignored missing column(s) in '{table_name}': {missing_cols}")
+            print(f"    Available columns in '{table_name}': {available_cols}")
+
+        stmt = select(*selected) if selected else select(table)
+    else:
+        stmt = select(table)
+
+    stmt = stmt.where(col_map[id_key].in_(ids))
+
+    # 2. Value filters: warn & skip missing filter columns when verbose
+    if filters:
+        for col, vals in filters.items():
+            if col.lower() not in col_map:
+                if verbose:
+                    print(f" -> [WARN] Ignored filter on missing column '{col}' in '{table_name}'.")
+                    print(f"    Available columns in '{table_name}': {available_cols}")
+                continue
+
+            clean_vals = [v for v in vals if pd.notna(v)]
+            if clean_vals:
+                stmt = stmt.where(col_map[col.lower()].in_(clean_vals))
+
+    compiled_sql = str(stmt.compile(engine, compile_kwargs={"literal_binds": True}))
+    raw_conn = engine.raw_connection()
+    try:
+        cursor = raw_conn.cursor()
+        cursor.execute(compiled_sql)
         for batch_num, batch_df in enumerate(cursor.fetch_pandas_batches(), start=1):
             if verbose:
                 print(f"Downloaded batch {batch_num} ({len(batch_df):,} rows.)")
