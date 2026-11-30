@@ -327,7 +327,28 @@ def download_and_save_tables(tables: list,
     print(f"Saving files to: {data_dir}")
 
     for item in tables:
-        table_name = item.pop('table_name')
+        item_cfg = dict(item)
+        table_name = item.get('table_name')
+        if not table_name:
+            raise ValueError(f"Missing 'table_name' in table config: {item}")
+
+        item_filters = item_cfg.pop("filters", None)
+        item_columns = item_cfg.pop("columns", None)
+
+        merged_filters = {**(fetch_kwargs.get("filters") or {})}
+        if item_filters:
+            merged_filters.update(item_filters)
+
+        merged_columns = (
+            item_columns if item_columns is not None else fetch_kwargs.get("columns")
+        )
+
+        call_kwargs = {
+            **fetch_kwargs,
+            **item_cfg,
+            "filters": merged_filters or None,
+            "columns": merged_columns,
+        }
 
         print(f"Fetching '{table_name}'...")
 
@@ -337,7 +358,7 @@ def download_and_save_tables(tables: list,
 
         try:
             data_stream = fetch_records_stream(
-                table_name=table_name, verbose=verbose, **fetch_kwargs
+                table_name=table_name, verbose=verbose, **call_kwargs
             )
             for i, batch_df in enumerate(data_stream):
                 if file_format == 'csv':
